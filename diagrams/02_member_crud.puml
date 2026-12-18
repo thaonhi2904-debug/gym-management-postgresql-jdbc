@@ -1,0 +1,74 @@
+@startuml 02_member_crud
+title Functions 2.1 - 2.5: CRUD over member (MemberDao)
+
+autonumber
+participant "Main" as Main
+participant "MemberDao" as Dao
+database "PostgreSQL" as DB
+
+== 2.1 insert (nullable trainer_id) ==
+Main -> Dao : insert(conn, MemberDto)
+activate Dao
+alt dto.trainerId() != null
+    Dao -> Dao : ps.setInt(1, trainerId)
+else dto.trainerId() == null
+    Dao -> Dao : ps.setNull(1, Types.INTEGER)
+end
+Dao -> DB : PreparedStatement (RETURN_GENERATED_KEYS)\nINSERT INTO member (trainer_id, first_name, last_name,\nemail, phone, date_of_birth, join_date, status)\nVALUES (?, ?, ?, ?, ?, ?, ?, ?)
+DB --> Dao : generated member_id
+Dao --> Main : int memberId
+deactivate Dao
+
+== 2.2 findAll ==
+Main -> Dao : findAll(conn)
+activate Dao
+Dao -> DB : SELECT ... FROM member\nORDER BY last_name, first_name, member_id
+DB --> Dao : ResultSet
+Dao --> Main : List<MemberDto>
+deactivate Dao
+
+== 2.3 findById ==
+Main -> Dao : findById(conn, memberId)
+activate Dao
+Dao -> DB : SELECT ... FROM member\nWHERE member_id = ?
+DB --> Dao : ResultSet (0 or 1 row)
+alt row found
+    Dao -> Dao : trainerId = rs.getObject("trainer_id", Integer.class)\n(NULL-safe: SQL NULL -> null Integer, never 0)
+    Dao --> Main : Optional.of(dto)
+else no row
+    Dao --> Main : Optional.empty()
+end
+deactivate Dao
+
+== 2.4 update (phone & status) ==
+Main -> Dao : update(conn, dto)
+activate Dao
+Dao -> DB : UPDATE member\nSET phone = ?, status = ?\nWHERE member_id = ?
+DB --> Dao : affected rows
+note right of DB
+  CHECK (status IN
+  ('Active','Frozen','Inactive'))
+  rejects any other value.
+end note
+Dao --> Main : boolean (false = member not found)
+deactivate Dao
+
+== 2.5 delete ==
+Main -> Dao : delete(conn, memberId)
+activate Dao
+Dao -> DB : DELETE FROM member\nWHERE member_id = ?
+alt member has no subscriptions
+    DB --> Dao : affected rows
+    Dao --> Main : boolean (false = member not found)
+else member still has subscriptions (ON DELETE RESTRICT)
+    DB --> Dao : SQLException (foreign key violation)
+    Dao --> Main : throws SQLException
+end
+deactivate Dao
+note right of Main
+  Subscriptions are historic records:
+  they must be deleted explicitly
+  before their member.
+end note
+
+@enduml

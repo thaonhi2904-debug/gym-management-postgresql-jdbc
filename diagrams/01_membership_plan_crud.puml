@@ -1,0 +1,62 @@
+@startuml 01_membership_plan_crud
+title Functions 1.1 - 1.5: CRUD over membership_plan (MembershipPlanDao)
+
+autonumber
+participant "Main" as Main
+participant "MembershipPlanDao" as Dao
+database "PostgreSQL" as DB
+
+== 1.1 insert ==
+Main -> Dao : insert(conn, MembershipPlanDto)
+activate Dao
+Dao -> DB : PreparedStatement (RETURN_GENERATED_KEYS)\nINSERT INTO membership_plan\n(plan_name, duration_days, price, description)\nVALUES (?, ?, ?, ?)
+DB --> Dao : generated plan_id
+Dao --> Main : int planId
+deactivate Dao
+
+== 1.2 findAll ==
+Main -> Dao : findAll(conn)
+activate Dao
+Dao -> DB : SELECT plan_id, plan_name, duration_days, price, description\nFROM membership_plan ORDER BY plan_id
+DB --> Dao : ResultSet
+Dao --> Main : List<MembershipPlanDto>
+deactivate Dao
+
+== 1.3 findById ==
+Main -> Dao : findById(conn, planId)
+activate Dao
+Dao -> DB : SELECT ... FROM membership_plan\nWHERE plan_id = ?
+DB --> Dao : ResultSet (0 or 1 row)
+alt row found
+    Dao --> Main : Optional.of(dto)
+else no row
+    Dao --> Main : Optional.empty()
+end
+deactivate Dao
+
+== 1.4 update (duration & price) ==
+Main -> Dao : update(conn, dto)
+activate Dao
+Dao -> DB : UPDATE membership_plan\nSET duration_days = ?, price = ?\nWHERE plan_id = ?
+DB --> Dao : affected rows
+Dao --> Main : boolean (false = plan not found)
+deactivate Dao
+note right of Main
+  Past subscriptions are untouched:
+  they keep their historic paid_amount.
+end note
+
+== 1.5 delete ==
+Main -> Dao : delete(conn, planId)
+activate Dao
+Dao -> DB : DELETE FROM membership_plan\nWHERE plan_id = ?
+DB --> Dao : affected rows
+alt plan has no subscriptions
+    Dao --> Main : true
+else plan still referenced (ON DELETE RESTRICT)
+    DB --> Dao : SQLException (foreign key violation)
+    Dao --> Main : throws SQLException
+end
+deactivate Dao
+
+@enduml

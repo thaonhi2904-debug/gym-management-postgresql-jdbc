@@ -1,0 +1,66 @@
+@startuml 03_subscription_crud
+title Functions 3.1 - 3.5: CRUD over subscription (SubscriptionDao)
+
+autonumber
+participant "Main" as Main
+participant "SubscriptionDao" as Dao
+database "PostgreSQL" as DB
+
+== 3.1 insert ==
+Main -> Dao : insert(conn, SubscriptionDto)
+activate Dao
+Dao -> DB : PreparedStatement (RETURN_GENERATED_KEYS)\nINSERT INTO subscription (member_id, plan_id,\nstart_date, end_date, paid_amount, payment_status)\nVALUES (?, ?, ?, ?, ?, ?)
+note right of DB
+  CHECK (end_date > start_date) and
+  CHECK (payment_status IN
+  ('Paid','Pending','Refunded'))
+end note
+DB --> Dao : generated subscription_id
+Dao --> Main : int subscriptionId
+deactivate Dao
+
+== 3.2 findById ==
+Main -> Dao : findById(conn, subscriptionId)
+activate Dao
+Dao -> DB : SELECT ... FROM subscription\nWHERE subscription_id = ?
+DB --> Dao : ResultSet (0 or 1 row)
+alt row found
+    Dao --> Main : Optional.of(dto)
+else no row
+    Dao --> Main : Optional.empty()
+end
+deactivate Dao
+
+== 3.3 findByMemberId ==
+Main -> Dao : findByMemberId(conn, memberId)
+activate Dao
+Dao -> DB : SELECT ... FROM subscription\nWHERE member_id = ?\nORDER BY start_date DESC, subscription_id DESC
+note right of DB : uses idx_subscription_member
+DB --> Dao : ResultSet (0..n rows)
+Dao --> Main : List<SubscriptionDto> (empty list if none)
+deactivate Dao
+
+== 3.4 updatePaymentStatus ==
+Main -> Dao : updatePaymentStatus(conn, subscriptionId, "Paid")
+activate Dao
+Dao -> DB : UPDATE subscription\nSET payment_status = ?\nWHERE subscription_id = ?
+DB --> Dao : affected rows
+alt valid status and row exists
+    Dao --> Main : true
+else unknown status value
+    DB --> Dao : SQLException (CHECK violation)
+    Dao --> Main : throws SQLException
+else subscription not found
+    Dao --> Main : false
+end
+deactivate Dao
+
+== 3.5 delete ==
+Main -> Dao : delete(conn, subscriptionId)
+activate Dao
+Dao -> DB : DELETE FROM subscription\nWHERE subscription_id = ?
+DB --> Dao : affected rows
+Dao --> Main : boolean (false = not found)
+deactivate Dao
+
+@enduml

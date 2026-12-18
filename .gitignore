@@ -1,0 +1,19 @@
+# Compiled Java classes
+out/
+bin/
+*.class
+
+# Environment & secrets
+.env
+
+# IDE & OS files
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Personal study guides & Word drafts (keep only clean repo files)
+*.html
+*.docx
+*.pdf

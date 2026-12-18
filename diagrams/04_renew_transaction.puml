@@ -1,0 +1,49 @@
+@startuml 04_renew_transaction
+title Function 4.1: SubscriptionDao.renewSubscriptionAndActivateMember\n(non-trivial transaction with SELECT ... FOR UPDATE)
+
+autonumber
+participant "Main" as Main
+participant "SubscriptionDao" as Dao
+database "PostgreSQL" as DB
+
+Main -> Dao : renewSubscriptionAndActivateMember(conn, memberId, planId)
+activate Dao
+
+Dao -> DB : conn.setAutoCommit(false)
+note right : (1) start of the transaction
+
+Dao -> DB : SELECT member_id FROM member\nWHERE member_id = ? FOR UPDATE
+note right
+  (2) exclusive row lock: concurrent renewals
+  of the same member are serialized; lost
+  updates and double renewals are prevented.
+end note
+
+alt member and plan exist -> COMMIT path
+    DB --> Dao : locked member row
+    Dao -> DB : SELECT duration_days, price\nFROM membership_plan WHERE plan_id = ?
+    note right : (3) current validity period and list price
+    DB --> Dao : durationDays, currentPrice
+    Dao -> DB : INSERT INTO subscription (member_id, plan_id,\nstart_date, end_date, paid_amount, payment_status)\nVALUES (?, ?, ?, ?, ?, 'Paid')
+    note right
+      (4) start_date = today,
+      end_date = start_date + durationDays,
+      paid_amount = currentPrice (historic data)
+    end note
+    DB --> Dao : generated subscription_id
+    Dao -> DB : UPDATE member SET status = 'Active'\nWHERE member_id = ?
+    note right : (5) e.g. Frozen -> Active
+    Dao -> DB : conn.commit()
+    DB --> Dao : committed
+    Dao --> Main : int subscriptionId
+else member or plan not found / any SQLException -> ROLLBACK path
+    DB --> Dao : no row (or statement error)
+    Dao -> DB : conn.rollback()
+    note right : (6) no subscription inserted,\nmember status unchanged
+    Dao --> Main : throws SQLException
+end
+
+Dao -> DB : finally: conn.setAutoCommit(originalAutoCommit)
+deactivate Dao
+
+@enduml
